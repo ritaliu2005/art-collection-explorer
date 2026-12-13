@@ -6,10 +6,28 @@ from urllib.request import Request, urlopen
 import json
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from src.data_loader import load_artworks
 from src.exhibition import Exhibition, compare_artworks
 from src.search import ArtworkIndex, linear_search
+
+GALLERY_HTML = r"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+*{box-sizing:border-box}html,body{margin:0;background:#171715;color:#f5eee2;font-family:Arial,sans-serif}button,a{font:inherit}button{cursor:pointer;color:inherit;background:transparent;border:1px solid #6d675c;border-radius:4px;padding:12px 18px}button:disabled{opacity:.3;cursor:default}button:focus-visible,a:focus-visible{outline:2px solid #d9bc80;outline-offset:3px}a{color:#d9bc80}.gallery{min-height:780px;padding:28px 4%;display:flex;flex-direction:column;background:radial-gradient(ellipse at 35% 42%,#34312b 0%,#171715 65%)}header,footer{display:flex;justify-content:space-between;align-items:center;gap:16px}.eyebrow{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#c5ad80}header h1{font:normal 29px Georgia,serif;margin:8px 0}.stage{flex:1;display:grid;grid-template-columns:minmax(0,2.5fr) minmax(230px,1fr);align-items:center;gap:5%;padding:32px 0}.art{height:510px;display:flex;align-items:center;justify-content:center;min-width:0}.art img{max-width:100%;max-height:100%;object-fit:contain;box-shadow:0 12px 40px #0009;border:5px solid #b19a70}.missing{color:#bcb4a4;text-align:center}.info{border-left:1px solid #5b5549;padding-left:24px;min-width:0}.info h2{font:normal clamp(24px,3vw,40px)/1.15 Georgia,serif;margin:16px 0;overflow-wrap:anywhere}.artist{font-size:18px;color:#decba8}.meta{font-size:14px;line-height:1.65;color:#c6bfb3;white-space:pre-line;overflow-wrap:anywhere}.controls{display:flex;gap:10px;align-items:center}.progress{font-size:13px;color:#bdb4a4}.track{height:2px;background:#4f4a41;margin-top:18px}.bar{height:100%;background:#d9bc80;transition:width .2s}#gallery:fullscreen{height:100%;overflow:auto}.hint{font-size:12px;color:#a59d8f} @media(max-width:760px){.stage{grid-template-columns:1fr;gap:20px}.art{height:320px}.info{border-left:0;padding-left:0}footer{flex-wrap:wrap}.gallery{min-height:780px}}
+.music-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.music-tools input{width:85px;accent-color:#d9bc80}.music-credit{font-size:11px;color:#a59d8f;line-height:1.5}.music-credit a{color:inherit} @media(max-width:760px){header{flex-wrap:wrap}}
+</style></head><body><main class="gallery" id="gallery" tabindex="0"><header><div><div class="eyebrow">The Met · Open Access</div><h1>My Virtual Exhibition</h1></div><div><div class="music-tools"><button id="music-toggle" type="button" aria-pressed="false">♫ Play music</button><label class="hint" for="music-volume">Volume</label><input id="music-volume" type="range" min="0" max="100" value="25" aria-label="Music volume"><button id="fullscreen" type="button">Full screen ⛶</button></div><div class="music-credit">Clair de Lune — Claude Debussy · Piano: Laurens Goedhart (2011) · <a href="https://commons.wikimedia.org/wiki/File:Clair_de_lune_(Claude_Debussy)_Suite_bergamasque.ogg" target="_blank" rel="noopener noreferrer">Source</a> · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> · Unmodified recording</div><div id="music-status" class="hint" role="status"></div></div></header><audio id="bgm" loop preload="none" src="https://upload.wikimedia.org/wikipedia/commons/b/be/Clair_de_lune_%28Claude_Debussy%29_Suite_bergamasque.ogg"></audio><section class="stage"><div class="art"><img id="image" alt="" hidden><div id="missing" class="missing" hidden>Image unavailable<br><small>Artwork information is still available.</small></div></div><div class="info"><div class="eyebrow" id="category"></div><h2 id="title"></h2><div class="artist" id="artist"></div><p class="meta" id="meta"></p><a id="link" target="_blank" rel="noopener noreferrer">View at The Met ↗</a></div></section><footer><div><div class="progress" id="counter" aria-live="polite"></div><div class="hint" id="hint">Use ← and → to explore the exhibition</div></div><div class="controls"><button id="prev" type="button">← Previous</button><button id="next" type="button">Next →</button></div></footer><div class="track"><div class="bar" id="bar"></div></div></main><script>
+const works=__ARTWORKS__;let position=0;const el=id=>document.getElementById(id);function render(){const w=works[position];el('title').textContent=w.title;el('artist').textContent=w.artist;el('category').textContent=w.category;el('meta').textContent=[w.date,w.medium,w.culture].filter(Boolean).join('\n');el('link').href=w.url;const img=el('image');img.hidden=true;el('missing').hidden=!!w.image;img.alt=w.title;img.onload=()=>{img.hidden=false;el('missing').hidden=true};img.onerror=()=>{img.hidden=true;el('missing').hidden=false};if(w.image){img.src=w.image;if(img.complete&&img.naturalWidth){img.hidden=false;el('missing').hidden=true}}else{img.removeAttribute('src')}el('counter').textContent=`Artwork ${position+1} / ${works.length}`;el('bar').style.width=`${(position+1)/works.length*100}%`;el('prev').disabled=position===0;el('next').disabled=position===works.length-1}function move(n){position=Math.max(0,Math.min(works.length-1,position+n));render()}el('prev').onclick=()=>move(-1);el('next').onclick=()=>move(1);document.addEventListener('keydown',e=>{if(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();move(e.key==='ArrowLeft'?-1:1)}});el('fullscreen').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen()}else if(el('gallery').requestFullscreen){await el('gallery').requestFullscreen()}else{throw Error('Unavailable')}}catch(e){el('hint').textContent='Full screen is unavailable here. Use your browser’s full screen mode.'}};document.addEventListener('fullscreenchange',()=>{el('fullscreen').textContent=document.fullscreenElement?'Exit full screen':'Full screen ⛶'});render();
+const bgm=el('bgm'), musicToggle=el('music-toggle'), volume=el('music-volume'), musicStatus=el('music-status');
+bgm.volume=Number(volume.value)/100;
+function updateMusic(){musicToggle.textContent=bgm.paused?'♫ Play music':'Ⅱ Pause music';musicToggle.setAttribute('aria-pressed',String(!bgm.paused));}
+async function playMusic(){try{await bgm.play();musicStatus.textContent='';}catch(e){musicStatus.textContent=e.name==='NotAllowedError'?'Click Play music to start.':'Music unavailable. You can still browse the exhibition.';}updateMusic();}
+musicToggle.onclick=()=>{if(bgm.paused){playMusic()}else{bgm.pause()}};
+volume.oninput=()=>{bgm.volume=Number(volume.value)/100};
+bgm.addEventListener('play',updateMusic);bgm.addEventListener('pause',updateMusic);bgm.addEventListener('error',()=>{musicStatus.textContent='Music unavailable. You can still browse the exhibition.';updateMusic()});
+window.addEventListener('pagehide',()=>bgm.pause());
+// Browsers may block playback until the visitor clicks the music button.
+playMusic();
+</script></body></html>"""
 
 PAGE_SIZE = 9
 PAGES = ("Explore Artworks", "Compare Artworks", "My Exhibition")
@@ -25,7 +43,7 @@ def get_collection():
 
 
 @st.cache_data(ttl=3600, max_entries=2048, show_spinner=False)
-def image_url(object_id):
+def image_url(object_id, full_size=False):
     """Fetch a public-domain thumbnail from the Met API, if available."""
     url = f"https://collectionapi.metmuseum.org/public/collection/v1/objects/{object_id}"
     try:
@@ -33,7 +51,8 @@ def image_url(object_id):
         with urlopen(request, timeout=2) as response:
             data = json.load(response)
         if data.get("isPublicDomain"):
-            image = data.get("primaryImageSmall") or data.get("primaryImage") or ""
+            image = ((data.get("primaryImage") or data.get("primaryImageSmall"))
+                     if full_size else (data.get("primaryImageSmall") or data.get("primaryImage"))) or ""
             if isinstance(image, str) and image.startswith("https://"):
                 return image
     except (OSError, ValueError, TypeError, AttributeError):
@@ -217,70 +236,59 @@ def comparison(by_id, exhibition):
     """Compare selected works and add them to the exhibition."""
     st.header("Compare Artworks")
     ids = st.session_state.comparison_ids
-
     if not ids:
         st.info("Select works on the Explore Artworks page.")
         return
-
     st.session_state.comparison_selection = list(ids)
-
-    selected = st.multiselect(
-        "Works to compare",
-        ids,
-        key="comparison_selection",
-        on_change=sync_comparison,
-        format_func=lambda i: artwork_label(by_id[i])
-    )
-
-    collected_ids = {
-        artwork.object_id for artwork in exhibition.artworks()
-    }
-
+    selected = st.multiselect("Works to compare", ids,
+                              key="comparison_selection", on_change=sync_comparison,
+                              format_func=lambda i: artwork_label(by_id[i]))
+    collected_ids = {a.object_id for a in exhibition.artworks()}
     if len(selected) >= 2:
         for offset in range(0, len(selected), 3):
             current = selected[offset:offset + 3]
-
-            for column, object_id in zip(
-                st.columns(len(current)), current
-            ):
+            for column, object_id in zip(st.columns(len(current)), current):
                 artwork = by_id[object_id]
-
                 with column:
                     with st.container(border=True):
                         show_image(artwork)
                         show_card_heading(artwork, include_date=True)
                         st.caption(artwork.classification)
-
                         with st.expander("Artwork details"):
                             show_details(artwork)
-
                         collected = object_id in collected_ids
-
-                        st.button(
-                            "In your exhibition"
-                            if collected else "Add to exhibition",
-                            key=f"compare_exhibit_{object_id}",
-                            disabled=collected,
-                            on_click=exhibition.add,
-                            args=(artwork,),
-                            use_container_width=True
-                        )
-
+                        st.button("In your exhibition" if collected else "Add to exhibition",
+                                  key=f"compare_exhibit_{object_id}", disabled=collected,
+                                  on_click=exhibition.add, args=(artwork,), use_container_width=True)
         st.subheader("Artwork comparison")
-
-        st.dataframe(
-            compare_artworks([by_id[i] for i in selected]),
-            hide_index=True,
-            use_container_width=True
-        )
-
+        st.dataframe(compare_artworks([by_id[i] for i in selected]),
+                     hide_index=True, use_container_width=True)
     else:
         st.info("Select at least two distinct artworks to compare.")
+    st.button("Clear comparison list", on_click=clear_comparison)
 
-    st.button(
-        "Clear comparison list",
-        on_click=clear_comparison
-    )
+
+def set_gallery(active):
+    """Enter or leave the exhibition presentation without changing selections."""
+    st.session_state.gallery_active = active
+
+
+def virtual_exhibition(exhibition):
+    """Present selected artworks in an immersive, keyboard-accessible gallery."""
+    st.button("← Back to My Exhibition", on_click=set_gallery, args=(False,))
+    works = exhibition.artworks()
+    if not works:
+        st.info("Your exhibition is empty.")
+        return
+    with st.spinner("Preparing your virtual exhibition..."):
+        slides = [{"title": a.title, "artist": a.artist or "Unknown artist",
+                   "date": a.object_date or "Date not recorded", "medium": a.medium,
+                   "culture": a.culture, "category": a.classification,
+                   "image": image_url(a.object_id, full_size=True),
+                   "url": f"https://www.metmuseum.org/art/collection/search/{a.object_id}"}
+                  for a in works]
+    payload = json.dumps(slides, ensure_ascii=True).replace("<", "\\u003c")
+    components.html(GALLERY_HTML.replace("__ARTWORKS__", payload), height=800, scrolling=True)
 
 
 def show_exhibition(exhibition):
@@ -291,6 +299,8 @@ def show_exhibition(exhibition):
     if not summary["total"]:
         st.info("Add artworks from Explore Artworks to create your exhibition.")
         return
+    st.button("Launch Virtual Exhibition →", type="primary", use_container_width=True,
+              on_click=set_gallery, args=(True,))
     left, right = st.columns(2)
     with left:
         st.subheader("By classification")
@@ -314,8 +324,6 @@ def show_exhibition(exhibition):
 def main():
     """Run the three-page application."""
     st.set_page_config(page_title="Art Collection Explorer", layout="wide")
-    st.title("Art Collection Explorer")
-    st.caption("The Metropolitan Museum of Art · Open Access collection")
     try:
         artworks, index, by_id, counts, cultures = get_collection()
     except (OSError, ValueError) as error:
@@ -329,6 +337,12 @@ def main():
     if "navigation" not in st.session_state:
         st.session_state.navigation = PAGES[0]
     exhibition = st.session_state.exhibition
+    if st.session_state.get("gallery_active", False):
+        st.markdown("<style>[data-testid='stSidebar'], [data-testid='stHeader'] {display:none;} .block-container {padding-top:1rem;max-width:100%;}</style>", unsafe_allow_html=True)
+        virtual_exhibition(exhibition)
+        return
+    st.title("Art Collection Explorer")
+    st.caption("The Metropolitan Museum of Art · Open Access collection")
     st.sidebar.header("Navigation")
     for page in PAGES:
         st.sidebar.button(page, key=f"nav_{page}", type="primary" if page == st.session_state.navigation else "secondary", use_container_width=True, on_click=set_page, args=(page,))
