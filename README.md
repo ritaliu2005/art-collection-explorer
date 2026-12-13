@@ -2,54 +2,25 @@
 
 SI 507 Capstone Project — Fall 2026
 
-## Overview
-
-This project will help users explore artworks and create a personal exhibition using The Metropolitan Museum of Art's Open Access dataset. The planned scope focuses on paintings and prints.
-
-Planned features:
-- Search and filter artworks by artist, title keywords, and classification.
-- View artwork details and compare selected works.
-- Add and remove artworks from a personal exhibition list.
-
-The project will compare scanning all records with dictionary-based indexes that map search terms to sets of artwork IDs. Both approaches will use the same matching rules, with correctness and performance evaluated separately.
-
-## Current Progress
-
-The data inspection script currently:
-- Reads the downloaded CSV.
-- Displays the available fields.
-- Counts all records.
-- Lists the 20 most common classifications, including missing values.
-
-The local run on December 6, 2026 read 503,480 records, including 92,105 records classified exactly as `Prints` and 9,448 classified exactly as `Paintings`. Counts may change as the source dataset is updated.
-
-Search, comparison, and exhibition planning are not yet implemented.
-
-## Data Source
-
-The Metropolitan Museum of Art's official Open Access repository:
-https://github.com/metmuseum/openaccess
-
-Dataset: `MetObjects.csv`
-
-The dataset is downloaded separately and is excluded from this repository through `.gitignore`.
+Explore paintings and prints from the Metropolitan Museum of Art's Open Access collection, compare works, and build a personal exhibition. The project compares linear scanning with a dictionary-and-set inverted index using the same search rules.
 
 ## Setup
 
-Run these commands in a macOS terminal:
+Use Python 3.9 (the development environment) or a compatible newer Python version. Run the following commands from a terminal on macOS or Linux:
 
 ```bash
 git clone https://github.com/ritaliu2005/art-collection-explorer.git
 cd art-collection-explorer
 python3 -m venv .venv
 source .venv/bin/activate
+python3 -m pip install -r requirements.txt
 ```
 
-The current inspection script uses only the Python standard library.
+On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1` instead of `source .venv/bin/activate`, and use `python` in place of `python3` if necessary.
 
-## Download the Data
+## Download the data
 
-From the repository root:
+The source is [The Met Open Access repository](https://github.com/metmuseum/openaccess). The CSV is not included in this repository because it is large. From the project root, run:
 
 ```bash
 mkdir -p data
@@ -58,24 +29,62 @@ curl -L --fail --retry 3 \
   -o data/MetObjects.csv
 ```
 
-The CSV is several hundred megabytes, so the download may take some time.
+Alternatively, download `MetObjects.csv` from the source repository and place it in `data/MetObjects.csv`. The download requires internet access and may take several minutes. The dataset is updated periodically. The loader retains only records classified as Paintings or Prints.
 
-## Run the Data Inspection
-
-With the virtual environment activated, run:
+Verify the data and run the search benchmark:
 
 ```bash
-python src/inspect_data.py
+python3 -m src.data_loader
+python3 -m src.benchmark
 ```
 
-The script prints the field names, total record count, and classification counts. It reads the full dataset without modifying it.
+The local December 12, 2026 run loaded 101,553 artworks (9,448 paintings and 92,105 prints). All five benchmark queries produced identical ordered results. Exact counts and timings may differ on another dataset snapshot or machine.
 
-When opening a new terminal, activate the environment again:
+## Run the tests
+
+From the repository root with the virtual environment active:
 
 ```bash
-source .venv/bin/activate
+python3 -m pytest -v
 ```
 
-## Tests and Interface
+The test suite has 37 cases covering artwork validation, CSV cleaning and loading, search correctness, and exhibition management. Tests use small fixtures and temporary CSV files; the full museum dataset and network access are not needed for these tests.
 
-The test suite and user interface are planned for the next development stage. Commands for running them will be added when they are implemented.
+## Start the application
+
+```bash
+python3 -m streamlit run app.py
+```
+
+Open the local URL shown in the terminal (normally http://localhost:8501). Use the sidebar to switch between the three sections:
+
+- **Explore Artworks:** enter artist or title words, choose a classification or culture, optionally hide untitled works, and press Search. Browse results using Previous and Next. Expand artwork details and add items to comparison or exhibition. Search is case-insensitive and requires all entered words; it is not substring matching.
+- **Compare Artworks:** select at least two distinct works from the comparison list and review their metadata side by side in a table. Clear the list to start again.
+- **My Exhibition:** view saved works, remove items and inspect counts by classification and artist.
+
+Images are optional and require access to The Met Collection API and image servers. Disable **Show artwork images** in the sidebar if the network is unavailable or slow. Search and exhibition functions use local metadata. Selections are kept only for the current browser session. Press Ctrl+C in the terminal to stop the app.
+
+## Project structure
+
+```text
+art-collection-explorer/
+├── app.py
+├── requirements.txt
+├── README.md
+├── SPEC.md
+├── AI_LOG.md
+├── data/MetObjects.csv       # downloaded separately
+├── src/
+│   ├── inspect_data.py
+│   ├── models.py
+│   ├── data_loader.py
+│   ├── search.py
+│   ├── exhibition.py
+│   └── benchmark.py
+└── tests/
+    ├── test_data_loader.py
+    ├── test_search.py
+    └── test_exhibition.py
+```
+
+See `SPEC.md` for the data contract, algorithm trade-offs and falsification condition. See `AI_LOG.md` for the AI assistance record.
