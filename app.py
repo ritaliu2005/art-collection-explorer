@@ -1,5 +1,6 @@
 """Streamlit interface for exploring the Met collection."""
 from collections import Counter
+from html import escape
 from time import perf_counter
 from urllib.request import Request, urlopen
 import json
@@ -46,21 +47,48 @@ def artwork_label(artwork):
 
 
 def show_image(artwork):
-    """Display a thumbnail without making images necessary for browsing."""
+    """Display a centered, cropped thumbnail in a consistent 4:3 frame."""
     if not st.session_state.get("show_images", True):
         return
     url = image_url(artwork.object_id)
+    frame = (
+        "position:relative;width:100%;aspect-ratio:4 / 3;overflow:hidden;"
+        "border-radius:6px;background:#e9e9e9;display:flex;"
+        "align-items:center;justify-content:center;color:#555;"
+    )
     if url:
-        try:
-            st.image(url, use_container_width=True)
-            return
-        except Exception:
-            pass
-    st.caption("Image unavailable")
+        image = (
+            f'<img src="{escape(url, quote=True)}" alt="Artwork image unavailable" '
+            'style="position:absolute;inset:0;width:100%;height:100%;'
+            'object-fit:cover;object-position:center;display:block;">'
+        )
+    else:
+        image = '<span>Image unavailable</span>'
+    st.markdown(f'<div style="{frame}">{image}</div>', unsafe_allow_html=True)
+
+
+def show_card_heading(artwork, include_date=False):
+    """Keep card titles and metadata aligned while retaining full text in details."""
+    title = escape(artwork.title, quote=True)
+    artist = artwork.artist or "Unknown artist"
+    if include_date:
+        artist += f" · {artwork.object_date or 'Unknown date'}"
+    artist = escape(artist, quote=True)
+    st.markdown(
+        f'<div title="{title}" style="font-weight:600;line-height:1.4;'
+        'height:2.8em;overflow:hidden;display:-webkit-box;'
+        f'-webkit-box-orient:vertical;-webkit-line-clamp:2;">{title}</div>'
+        f'<div title="{artist}" style="font-size:0.875rem;opacity:0.7;'
+        'line-height:1.4;height:1.4em;white-space:nowrap;overflow:hidden;'
+        f'text-overflow:ellipsis;margin-top:0.35rem;">{artist}</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def show_details(artwork):
     """Display available artwork metadata."""
+    st.write(f"**Title:** {artwork.title}")
+    st.write(f"**Artist:** {artwork.artist or 'Unknown artist'}")
     st.write(f"**Classification:** {artwork.classification}")
     st.write(f"**Date:** {artwork.object_date or 'Unknown'}")
     st.write(f"**Medium:** {artwork.medium or 'Not available'}")
@@ -153,8 +181,7 @@ def explore(artworks, index, by_id, counts, cultures, exhibition):
             with column:
                 with st.container(border=True):
                     show_image(artwork)
-                    st.markdown(f"**{artwork.title}**")
-                    st.caption(f"{artwork.artist or 'Unknown artist'} · {artwork.object_date or 'Unknown date'}")
+                    show_card_heading(artwork, include_date=True)
                     st.caption(artwork.classification)
                     with st.expander("Artwork details"):
                         show_details(artwork)
@@ -175,28 +202,85 @@ def explore(artworks, index, by_id, counts, cultures, exhibition):
                  args=(1, pages), use_container_width=True)
 
 
-def comparison(by_id):
-    """Compare selected works and allow removal from the selection."""
+def sync_comparison():
+    """Persist changes to the comparison widget across navigation."""
+    st.session_state.comparison_ids = list(st.session_state.comparison_selection)
+
+
+def clear_comparison():
+    """Clear both the saved list and its widget state."""
+    st.session_state.comparison_ids = []
+    st.session_state.comparison_selection = []
+
+
+def comparison(by_id, exhibition):
+    """Compare selected works and add them to the exhibition."""
     st.header("Compare Artworks")
     ids = st.session_state.comparison_ids
+
     if not ids:
         st.info("Select works on the Explore Artworks page.")
         return
-    selected = st.multiselect("Works to compare", ids, default=ids,
-                              format_func=lambda i: artwork_label(by_id[i]))
+
+    st.session_state.comparison_selection = list(ids)
+
+    selected = st.multiselect(
+        "Works to compare",
+        ids,
+        key="comparison_selection",
+        on_change=sync_comparison,
+        format_func=lambda i: artwork_label(by_id[i])
+    )
+
+    collected_ids = {
+        artwork.object_id for artwork in exhibition.artworks()
+    }
+
     if len(selected) >= 2:
         for offset in range(0, len(selected), 3):
-            for column, object_id in zip(st.columns(3), selected[offset:offset+3]):
+            current = selected[offset:offset + 3]
+
+            for column, object_id in zip(
+                st.columns(len(current)), current
+            ):
+                artwork = by_id[object_id]
+
                 with column:
-                    show_image(by_id[object_id])
-                    st.caption(artwork_label(by_id[object_id]))
-        st.dataframe(compare_artworks([by_id[i] for i in selected]),
-                     hide_index=True, use_container_width=True)
+                    with st.container(border=True):
+                        show_image(artwork)
+                        show_card_heading(artwork, include_date=True)
+                        st.caption(artwork.classification)
+
+                        with st.expander("Artwork details"):
+                            show_details(artwork)
+
+                        collected = object_id in collected_ids
+
+                        st.button(
+                            "In your exhibition"
+                            if collected else "Add to exhibition",
+                            key=f"compare_exhibit_{object_id}",
+                            disabled=collected,
+                            on_click=exhibition.add,
+                            args=(artwork,),
+                            use_container_width=True
+                        )
+
+        st.subheader("Artwork comparison")
+
+        st.dataframe(
+            compare_artworks([by_id[i] for i in selected]),
+            hide_index=True,
+            use_container_width=True
+        )
+
     else:
         st.info("Select at least two distinct artworks to compare.")
-    if st.button("Clear comparison list"):
-        st.session_state.comparison_ids = []
-        st.rerun()
+
+    st.button(
+        "Clear comparison list",
+        on_click=clear_comparison
+    )
 
 
 def show_exhibition(exhibition):
@@ -221,8 +305,7 @@ def show_exhibition(exhibition):
             with column:
                 with st.container(border=True):
                     show_image(artwork)
-                    st.markdown(f"**{artwork.title}**")
-                    st.caption(artwork.artist or "Unknown artist")
+                    show_card_heading(artwork)
                     with st.expander("Artwork details"):
                         show_details(artwork)
                     st.button("Remove from exhibition", key=f"remove_{artwork.object_id}", on_click=exhibition.remove, args=(artwork.object_id,), use_container_width=True)
@@ -258,7 +341,7 @@ def main():
     if st.session_state.navigation == PAGES[0]:
         explore(artworks, index, by_id, counts, cultures, exhibition)
     elif st.session_state.navigation == PAGES[1]:
-        comparison(by_id)
+        comparison(by_id, exhibition)
     else:
         show_exhibition(exhibition)
 
